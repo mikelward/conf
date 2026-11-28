@@ -20,12 +20,15 @@ printf '%s\n' "$*" >> "$LOGGER_OUT"
 STUB
 chmod +x "$_bin/logger"
 
-# login [ENV=VALUE...]: a bash login shell with no terminal, as a display
-# manager starts one; prints what it logged.
+# login [ENV=VALUE...]: source ~/.bash_profile in a non-interactive bash
+# with no terminal, as a display manager starts a login shell; prints what
+# it logged. --noprofile keeps /etc/profile from overwriting PATH and hiding
+# our stub logger behind /usr/bin/logger.
 login() {
     : > "$_log"
     env -i HOME="$_home" PATH="$_bin:/usr/bin:/bin" LOGGER_OUT="$_log" \
-        SHELL=/bin/bash "$@" bash -l -c 'type profile_log >/dev/null 2>&1 && echo LEFT_DEFINED' \
+        SHELL=/bin/bash "$@" bash --noprofile --norc -c \
+        '. "$HOME/.bash_profile"; type profile_log >/dev/null 2>&1 && echo LEFT_DEFINED' \
         </dev/null >"$_tmp/out" 2>&1
     cat "$_log"
 }
