@@ -113,6 +113,10 @@ do
     assert_equal "$_alias_value" "$_got"
 done
 
+# Per-machine cookie files belong in ~/.gitconfig.local, not the shared config.
+start_test "http.cookiefile is not hardcoded in gitconfig"
+assert_equal "" "$(git config --file "$_gitconfig" http.cookiefile 2>/dev/null)"
+
 # The config should parse cleanly as a whole under `git config --list`.
 start_test "gitconfig parses cleanly"
 git config --file "$_gitconfig" --list >/dev/null 2>&1
