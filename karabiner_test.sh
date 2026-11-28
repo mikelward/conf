@@ -340,7 +340,10 @@ PY
     # Terminal and iTerm2 copy on Command+C, which the rotation puts on
     # physical Ctrl+C, so that stays copy there; the second rule puts the
     # interrupt, Control+C, on physical Ctrl+Shift+C, as Linux terminals
-    # copy on Ctrl+Shift+C and interrupt on Ctrl+C.
+    # copy on Ctrl+Shift+C and interrupt on Ctrl+C. Both QWERTY (c) and
+    # Dvorak (i) copies, chosen by input_source_if.
+    _qwerty_id='^com\.apple\.keylayout\.(US|ABC|USExtended|British|British-PC|Australian|Canadian)$'
+    _dvorak_id='^com\.apple\.keylayout\.Dvorak$'
     _interrupt=$(python3 - "$_terminal_file" <<'PY'
 import json, sys
 rules = json.load(open(sys.argv[1]))["rules"]
@@ -349,9 +352,9 @@ for m in rules[1]["manipulators"] if len(rules) > 1 else []:
     print(json.dumps([m["from"], m["to"], m["conditions"]], sort_keys=True))
 PY
 )
-    start_test "Ctrl+Shift+C in Terminal and iTerm2 is Control+C, the interrupt"
+    start_test "Ctrl+Shift+C in Terminal and iTerm2 is Control+C, in QWERTY and Dvorak"
     assert_equal "3
-$(python3 -c 'import json; print(json.dumps([{"key_code": "c", "modifiers": {"mandatory": ["left_control", "shift"]}}, [{"key_code": "c", "modifiers": ["left_option"]}], [{"type": "frontmost_application_if", "bundle_identifiers": ["^com\\.apple\\.Terminal$", "^com\\.googlecode\\.iterm2$"]}]], sort_keys=True))')" "$_interrupt"
+$(python3 -c 'import json; q="^com\\.apple\\.keylayout\\.(US|ABC|USExtended|British|British-PC|Australian|Canadian)$"; d="^com\\.apple\\.keylayout\\.Dvorak$"; term={"type": "frontmost_application_if", "bundle_identifiers": ["^com\\.apple\\.Terminal$", "^com\\.googlecode\\.iterm2$"]}; print(json.dumps([{"key_code": "c", "modifiers": {"mandatory": ["left_control", "shift"]}}, [{"key_code": "c", "modifiers": ["left_option"]}], [term, {"type": "input_source_if", "input_sources": [{"input_source_id": q}]}]], sort_keys=True)); print(json.dumps([{"key_code": "i", "modifiers": {"mandatory": ["left_control", "shift"]}}, [{"key_code": "i", "modifiers": ["left_option"]}], [term, {"type": "input_source_if", "input_sources": [{"input_source_id": d}]}]], sort_keys=True))')" "$_interrupt"
     start_test "the interrupt rule names Ctrl+Shift+C first, for setup-macos to find"
     assert_equal "Ctrl+Shift+C interrupts in Terminal and iTerm2" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["rules"][1]["description"][:46])' "$_terminal_file")"
     start_test "Ctrl+C itself is left to the rotation in Terminal and iTerm2, as copy"
@@ -360,31 +363,41 @@ $(python3 -c 'import json; print(json.dumps([{"key_code": "c", "modifiers": {"ma
     # Terminal and iTerm2 get kitty's keys too, where their own settings
     # allow: Ctrl as Control but for copy and paste, which stay theirs on
     # Command+C and V, and Alt as Meta, sent as Escape and the key, which
-    # needs no Option-as-Meta setting.
+    # needs no Option-as-Meta setting. In Dvorak, C and V sit on physical
+    # i and period, while physical c and v are J and K.
     _term_pairs=$(python3 - "$_terminal_file" <<'PY'
 import json, sys
+TERM = {"type": "frontmost_application_if", "bundle_identifiers": ["^com\\.apple\\.Terminal$", "^com\\.googlecode\\.iterm2$"]}
 for m in json.load(open(sys.argv[1]))["rules"][2]["manipulators"]:
-    if m.get("conditions") != [{"type": "frontmost_application_if", "bundle_identifiers": ["^com\\.apple\\.Terminal$", "^com\\.googlecode\\.iterm2$"]}]:
-        print("BAD condition", m.get("conditions"))
+    conds = m.get("conditions", [])
+    if not conds or conds[0] != TERM:
+        print("BAD condition", conds)
+    layout = ",".join(c["type"] + ":" + "|".join(s["input_source_id"] for s in c["input_sources"]) for c in conds[1:]) or "all"
     f = m["from"]
     out = " ".join((t.get("modifiers") or ["-"])[0] + ":" + t["key_code"] for t in m["to"])
-    print("+".join(f["modifiers"]["mandatory"]), f["key_code"], "->", out)
+    print("+".join(f["modifiers"]["mandatory"]), f["key_code"], "->", out, layout)
 PY
 )
     start_test "the Terminal and iTerm2 rule is theirs alone, named for the terminal rule's place"
     assert_not_contains "BAD" "$_term_pairs"
     assert_equal "Ctrl is Control and Alt is Meta in Terminal and iTerm2" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["rules"][2]["description"][:54])' "$_terminal_file")"
     start_test "Ctrl+U, Ctrl+K and Ctrl+W reach Terminal and iTerm2 as Control"
-    assert_contains "left_control u -> left_option:u" "$_term_pairs"
-    assert_contains "left_control k -> left_option:k" "$_term_pairs"
-    assert_contains "left_control w -> left_option:w" "$_term_pairs"
-    start_test "Ctrl+C and Ctrl+V stay copy and paste there; Ctrl+Shift+V is Control+V"
-    assert_not_contains "left_control c ->" "$_term_pairs"
-    assert_not_contains "left_control v ->" "$_term_pairs"
-    assert_contains "left_control+shift v -> left_option:v" "$_term_pairs"
+    assert_contains "left_control u -> left_option:u all" "$_term_pairs"
+    assert_contains "left_control k -> left_option:k all" "$_term_pairs"
+    assert_contains "left_control w -> left_option:w all" "$_term_pairs"
+    start_test "Ctrl+C and Ctrl+V stay copy and paste in QWERTY; Ctrl+Shift+V is Control+V"
+    assert_not_contains "left_control c -> left_option:c all" "$_term_pairs"
+    assert_not_contains "left_control v -> left_option:v all" "$_term_pairs"
+    assert_contains "left_control+shift v -> left_option:v input_source_if:$_qwerty_id" "$_term_pairs"
+    start_test "in Dvorak, physical i and period stay copy and paste, c and v are Control, and Ctrl+Shift+period is Control+V"
+    assert_contains "left_control i -> left_option:i input_source_unless:$_dvorak_id" "$_term_pairs"
+    assert_contains "left_control period -> left_option:period input_source_unless:$_dvorak_id" "$_term_pairs"
+    assert_contains "left_control c -> left_option:c input_source_if:$_dvorak_id" "$_term_pairs"
+    assert_contains "left_control v -> left_option:v input_source_if:$_dvorak_id" "$_term_pairs"
+    assert_contains "left_control+shift period -> left_option:period input_source_if:$_dvorak_id" "$_term_pairs"
     start_test "Alt+B and Alt+. reach Terminal and iTerm2 as Meta, Escape then the key"
-    assert_contains "left_option b -> -:escape -:b" "$_term_pairs"
-    assert_contains "left_option period -> -:escape -:period" "$_term_pairs"
+    assert_contains "left_option b -> -:escape -:b all" "$_term_pairs"
+    assert_contains "left_option period -> -:escape -:period all" "$_term_pairs"
     # Karabiner repeats only a sequence's last event: a held Alt+B would
     # move a word, then type b. So the key doesn't repeat.
     start_test "a held Alt+key doesn't repeat the key alone"
@@ -411,7 +424,8 @@ fi
 # Ctrl+U, as tide's lock does. The rotation makes physical Ctrl+U Cmd+U,
 # which does nothing there, so the rule emits Command+A and Backspace:
 # left_control, which the rotation turns into Command, then a bare
-# Backspace. A Mac keyboard's own Command+U does the same.
+# Backspace. A Mac keyboard's own Command+U does the same. Both QWERTY (u)
+# and Dvorak (f) copies, chosen by input_source_if (A is physical a in both).
 _lock_file="$_srcdir/config/karabiner/assets/complex_modifications/pc-lock.json"
 
 start_test "the lock screen rule exists"
@@ -437,16 +451,22 @@ PY
     assert_contains "title True" "$_lock"
     assert_contains "description Ctrl+U clears the password at the lock" "$_lock"
 
-    _at_lock='[{"type": "frontmost_application_if", "bundle_identifiers": ["^com\\.apple\\.loginwindow$"]}]'
-    start_test "either Ctrl+U selects all and deletes, at the lock screen only"
-    assert_contains "u left_control -> a+left_control delete_or_backspace $_at_lock" "$_lock"
-    assert_contains "u right_control -> a+left_control delete_or_backspace $_at_lock" "$_lock"
-    start_test "a Mac keyboard's Command+U does the same"
-    assert_contains "u left_command -> a+left_control delete_or_backspace $_at_lock" "$_lock"
-    assert_contains "u right_command -> a+left_control delete_or_backspace $_at_lock" "$_lock"
-    start_test "nothing else: four manipulators, each at the lock screen"
-    assert_equal "4" "$(printf '%s\n' "$_lock" | grep -c -- ' -> ')"
-    assert_equal "4" "$(printf '%s\n' "$_lock" | grep -c -F -- "$_at_lock")"
+    _at_lock_q='[{"type": "frontmost_application_if", "bundle_identifiers": ["^com\\.apple\\.loginwindow$"]}, {"type": "input_source_if", "input_sources": [{"input_source_id": "^com\\.apple\\.keylayout\\.(US|ABC|USExtended|British|British-PC|Australian|Canadian)$"}]}]'
+    _at_lock_d='[{"type": "frontmost_application_if", "bundle_identifiers": ["^com\\.apple\\.loginwindow$"]}, {"type": "input_source_if", "input_sources": [{"input_source_id": "^com\\.apple\\.keylayout\\.Dvorak$"}]}]'
+    start_test "either Ctrl+U selects all and deletes, at the lock screen only, in QWERTY and Dvorak"
+    assert_contains "u left_control -> a+left_control delete_or_backspace $_at_lock_q" "$_lock"
+    assert_contains "u right_control -> a+left_control delete_or_backspace $_at_lock_q" "$_lock"
+    assert_contains "f left_control -> a+left_control delete_or_backspace $_at_lock_d" "$_lock"
+    assert_contains "f right_control -> a+left_control delete_or_backspace $_at_lock_d" "$_lock"
+    start_test "a Mac keyboard's Command+U does the same, in QWERTY and Dvorak"
+    assert_contains "u left_command -> a+left_control delete_or_backspace $_at_lock_q" "$_lock"
+    assert_contains "u right_command -> a+left_control delete_or_backspace $_at_lock_q" "$_lock"
+    assert_contains "f left_command -> a+left_control delete_or_backspace $_at_lock_d" "$_lock"
+    assert_contains "f right_command -> a+left_control delete_or_backspace $_at_lock_d" "$_lock"
+    start_test "nothing else: eight manipulators, four QWERTY and four Dvorak, each at the lock screen"
+    assert_equal "8" "$(printf '%s\n' "$_lock" | grep -c -- ' -> ')"
+    assert_equal "4" "$(printf '%s\n' "$_lock" | grep -c -F -- "$_at_lock_q")"
+    assert_equal "4" "$(printf '%s\n' "$_lock" | grep -c -F -- "$_at_lock_d")"
 fi
 
 # Caps Lock held, or a MacBook's Fn, with the arrows: Home, End, Page Up and
