@@ -209,9 +209,35 @@ _github_review() (
         esac
     done
 
-    # For jj non-colocated repos, export GIT_DIR so gh can find the remote
-    if test "$(vcs)" = "jj" && ! test -e "$(rootdir)/.git"; then
-        local _git_dir="$(rootdir)/.jj/repo/store/git"
+    # For jj non-colocated repos (including secondary workspaces where
+    # .jj/repo is a pointer file, and repos with a custom git_target),
+    # export GIT_DIR so gh can find the remote.
+    local _root
+    _root=$(rootdir)
+    if test "$(vcs)" = "jj" && test -n "$_root" && ! test -e "$_root/.git"; then
+        local _repo="$_root/.jj/repo"
+        if test -f "$_repo"; then
+            local _ptr
+            read -r _ptr < "$_repo" || true
+            if test -n "$_ptr"; then
+                case "$_ptr" in
+                    /*) _repo="$_ptr" ;;
+                    *)  _repo="$_root/.jj/$_ptr" ;;
+                esac
+            fi
+        fi
+        local _store="$_repo/store"
+        local _git_dir="$_store/git"
+        if test -f "$_store/git_target"; then
+            local _target
+            read -r _target < "$_store/git_target" || true
+            if test -n "$_target"; then
+                case "$_target" in
+                    /*) _git_dir="$_target" ;;
+                    *)  _git_dir="$_store/$_target" ;;
+                esac
+            fi
+        fi
         if test -d "$_git_dir"; then
             export GIT_DIR="$_git_dir"
         fi
