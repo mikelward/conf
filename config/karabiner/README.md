@@ -244,6 +244,12 @@ rules of the same file, each on its own (`com.apple.Terminal`,
   editing keys is left to the arrow rule. Held, it doesn't repeat:
   Karabiner repeats only a sequence's last event, so a held Alt+B would
   move a word and then type b.
+- **Layout-aware for C and V.** Copy, paste, Ctrl+Shift+C and Ctrl+Shift+V
+  follow the input source as the [Apps](#apps) rules do: in QWERTY physical
+  `c` and `v` stay copy and paste while `Ctrl+Shift+C`/`V` emit Control+C/V;
+  in Dvorak physical `i` and `.` stay copy and paste, `Ctrl+Shift+I`/`.` emit
+  Control+C/V, and physical `c` and `v` (Dvorak's J and K) reach the terminal
+  as Control.
 - The interrupt is its own rule, "Ctrl+Shift+C interrupts in Terminal and
   iTerm2", which `setup-macos` names; the rest is "Ctrl is Control and Alt
   is Meta in Terminal and iTerm2", which tide for macOS places beside the
@@ -347,8 +353,9 @@ Chrome's History, and Ctrl+H (Command+H) hides Chrome.
   press without it are Dvorak's, so neither table fits. Ctrl+Alt,
   Backspace, Delete and F2 keep their key, so they follow the layout as
   the rotation's own shortcuts do.
-- **The lock screen's Ctrl+U doesn't know the layout yet.** It takes the
-  physical U, which is Dvorak's G; see TODO.md.
+- **The lock screen's Ctrl+U follows the same two layouts:** physical `u`
+  in QWERTY and physical `f` in Dvorak, both sending `left_control`+`a`
+  (A is physical `a` in both) then Backspace.
 - **Redo is Command+Shift+Z,** a Mac's redo in nearly every app; Command+Y
   is History in Chrome. Left Ctrl only, as Ctrl+Tab.
 - **F2 is Return in Finder,** which renames the selected file. Only from a
