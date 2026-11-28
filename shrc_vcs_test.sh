@@ -555,6 +555,17 @@ start_test "_github_review dangling --head errors instead of looping"
 github_review --head >/dev/null 2>&1
 assert_equal "1" "$?"
 
+start_test "rd outside a repo stays in cwd and returns non-zero"
+_rd_outside=$(mktemp -d)
+(
+    cd "$_rd_outside" || exit 99
+    rd
+    rc=$?
+    printf '%s:%s\n' "$rc" "$(pwd)"
+) >"$_testdir/rd_outside.out"
+assert_equal "1:$_rd_outside" "$(cat "$_testdir/rd_outside.out")"
+rmdir "$_rd_outside"
+
 ###############
 # Performance: binary vcs detection should be fast. With a 200ms
 # budget we catch ~10x regressions without flaking on slow CI.

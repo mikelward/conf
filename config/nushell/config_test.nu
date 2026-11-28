@@ -3466,6 +3466,16 @@ except OSError: pass
         assert equal $env.PWD $proj
     })
 
+    (run-test "nu rd outside a repo stays in cwd" {
+        let base = ($env.HOME | path expand)
+        let dir = ([$base "rd-outside"] | path join)
+        mkdir $dir
+        $env.projectroot = {|| "" }
+        cd $dir
+        rd
+        assert equal $env.PWD $dir
+    })
+
     ###############
     # maybe-background-fetch: nu version. The vcs binary owns per-VCS
     # detection, marker mtime, and the detached spawn; this shell only

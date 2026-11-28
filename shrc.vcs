@@ -152,7 +152,10 @@ clone() {
 }
 
 rd() {
-    cd "$(rootdir)"
+    local _root
+    _root=$(rootdir)
+    test -n "$_root" || return 1
+    cd "$_root"
 }
 
 project() {

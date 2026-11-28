@@ -1329,7 +1329,10 @@ if is_interactive
     set code_patterns "*.c" "*.h" "*.cc" "*.cpp" "*.hh" "*.coffee" "*.go" "*.hs" "*.java" "*.js" "*.pl" "*.py" "*.sh" "*.rb" "*.swig" "*.ts"
     alias c='less -FX'
     alias cdf='cdfile'
-    function rd; cd (projectroot); end
+    function rd
+        set -l root (projectroot)
+        test -n "$root"; and cd "$root"
+    end
     # one --glob per pattern, expanded as a list (the old quoted
     # "$code_includes" collapsed to a single argument, and --include is a
     # GNU grep option that ripgrep rejects)
