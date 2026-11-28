@@ -256,23 +256,6 @@ reply on a review thread runs the sweep and publishes the verdict for the
 current head. That is what got this pull request a real `codex: success`
 rather than a merge past a permanently `pending` status.
 
-## Replace a broken nu rather than only reporting it
-
-`.claude/hooks/session-start.sh` now rebuilds over an `elvish` that is on
-`PATH` but will not run, because `Makefile:240` and `elvish_test.sh:30` gate on
-`command -v elvish` alone — so a file that resolves takes the run branch and
-fails the suite instead of skipping it.
-
-`Makefile:207` gates nu exactly the same way, so a broken nu has the same
-effect. The hook only reports it, and the message was corrected to say the
-suite will fail rather than promising a skip.
-
-What is left is the replacement attempt. It was not done alongside elvish's
-because the trade is different: elvish is a `go install` measured in seconds,
-while nu is a ~76 MB download, and doing that unprompted at session start on
-the chance the local copy is broken is a bigger call than it looks. Worth
-deciding deliberately rather than by symmetry.
-
 ## Add mesh to CI once it stabilizes
 
 `make test` runs `mesh_test.sh` (448 tests over `config/mesh/env.mesh` and
