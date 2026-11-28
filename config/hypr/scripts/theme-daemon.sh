@@ -19,20 +19,7 @@
 
 theme="$HOME/.config/hypr/scripts/theme.sh"
 
-# Only where the shell can set the color scheme: with no gsettings, no
-# GNOME schema for it (`writable` fails then), or a dconf lock on it
-# (`writable` prints false, and still succeeds), the clock decides.
-if test "${TIDE_BAR:-}" = quickshell &&
-    test "$(gsettings writable org.gnome.desktop.interface color-scheme 2>/dev/null)" = true; then
-    "$theme" follow
-    # Stays up: tide-shell's unit ends with it.
-    while true; do
-        sleep 86400
-    done
-fi
-
-while true; do
-    "$theme" auto
+wait_until_boundary() {
     # theme.sh prints the seconds until the next boundary; guard against an
     # empty/zero value so a bad clock can't spin the loop.
     secs=$("$theme" sleep)
@@ -48,4 +35,22 @@ while true; do
     while test "$(date +%s)" -lt "$until"; do
         sleep "${THEME_DAEMON_STEP:-5}"
     done
+}
+
+# Only where the shell can set the color scheme: with no gsettings, no
+# GNOME schema for it (`writable` fails then), or a dconf lock on it
+# (`writable` prints false, and still succeeds), the clock decides.
+if test "${TIDE_BAR:-}" = quickshell &&
+    test "$(gsettings writable org.gnome.desktop.interface color-scheme 2>/dev/null)" = true; then
+    "$theme" follow
+    # Stays up: tide-shell's unit ends with it. Recheck writability at each
+    # clock boundary so a mid-session dconf lock falls back to the clock loop.
+    while test "$(gsettings writable org.gnome.desktop.interface color-scheme 2>/dev/null)" = true; do
+        wait_until_boundary
+    done
+fi
+
+while true; do
+    "$theme" auto
+    wait_until_boundary
 done

@@ -443,6 +443,77 @@ assert_equal 2 "$(grep -c '^gsettings set org.gnome.desktop.interface color-sche
 assert_true test "$_slept" -le 5
 rm -f "$_tfake/date" "$_tfake/sleep" "$_tfake/epoch"
 
+# Mid-session dconf lock: theme-daemon starts in follow mode (writable=true),
+# then at the next boundary writable turns false; it must fall back to the
+# clock loop and run `theme.sh auto`.
+start_test "theme-daemon.sh falls back to the clock when a dconf lock appears mid-session"
+_real_date=$(command -v date)
+cat > "$_tfake/date" <<FAKE
+#!/bin/sh
+if test "\$*" = +%s && test -s "$_tfake/epoch"; then cat "$_tfake/epoch"; else exec $_real_date "\$@"; fi
+FAKE
+cat > "$_tfake/gsettings" <<FAKE
+#!/bin/sh
+printf 'gsettings %s\n' "\$*" >> "\$FAKE_LOG"
+case "\$1" in
+    get)      printf "'%s'\n" "\${FAKE_SCHEME:-prefer-light}" ;;
+    writable) if test -e "$_tfake/locked"; then echo false; else echo true; fi ;;
+esac
+FAKE
+cat > "$_tfake/sleep" <<FAKE
+#!/bin/sh
+printf 'sleep %s\n' "\$1" >> "\$FAKE_LOG"
+if test -e "$_tfake/locked"; then kill "\$PPID"; exit 0; fi
+: > "$_tfake/locked"
+echo \$((\$($_real_date +%s) + 86400)) > "$_tfake/epoch"
+FAKE
+chmod +x "$_tfake/date" "$_tfake/gsettings" "$_tfake/sleep"
+rm -f "$_tfake/epoch" "$_tfake/locked"
+run_follow FAKE_SCHEME=prefer-light timeout 10 sh "$_themed"
+assert_contains "gsettings set org.gnome.desktop.interface color-scheme" "$(cat "$_tfake/log")"
+rm -f "$_tfake/date" "$_tfake/sleep" "$_tfake/epoch" "$_tfake/locked"
+cat > "$_tfake/gsettings" <<'FAKE'
+#!/bin/sh
+printf 'gsettings %s\n' "$*" >> "$FAKE_LOG"
+case "$1" in
+    get)      test -n "${FAKE_SCHEME:-}" && printf "'%s'\n" "$FAKE_SCHEME" ;;
+    writable)
+        if test -n "${FAKE_WRITABLE:-}"; then
+            echo "$FAKE_WRITABLE"
+        elif test -n "${FAKE_SCHEME:-}"; then
+            echo true
+        else
+            exit 1
+        fi
+        ;;
+esac
+FAKE
+chmod +x "$_tfake/gsettings"
+
+# Closing the fork-to-exec race: if a prior run forked a child (still named
+# sh, not yet swaync) and recorded its pid in swaync.pid, the next run kills
+# that child even when pkill -x swaync doesn't see it yet.
+start_test "theme.sh stops a prior run's child from swaync.pid before it execs swaync"
+sh -c 'sleep 30' </dev/null >/dev/null 2>&1 &
+_slow_child=$!
+printf '%s %s\n' "$_slow_child" "$(ps -o lstart= -p "$_slow_child")" > "$_tfake/swaync.pid"
+run_follow FAKE_SCHEME=prefer-dark sh "$_theme" follow
+_slow_rc=0
+wait "$_slow_child" 2>/dev/null || _slow_rc=$?
+assert_true test "$_slow_rc" -ne 0
+assert_false kill -0 "$_slow_child" 2>/dev/null
+rm -f "$_tfake/swaync.pid"
+
+start_test "theme.sh ignores a stale swaync.pid whose start time does not match (PID reuse)"
+sh -c 'sleep 30' </dev/null >/dev/null 2>&1 &
+_unrelated=$!
+echo "$_unrelated Thu Jan  1 00:00:00 1970" > "$_tfake/swaync.pid"
+run_follow FAKE_SCHEME=prefer-dark sh "$_theme" follow
+assert_true kill -0 "$_unrelated" 2>/dev/null
+kill "$_unrelated" 2>/dev/null || true
+wait "$_unrelated" 2>/dev/null || true
+rm -f "$_tfake/swaync.pid"
+
 # tide's shell runs the hook after each change it makes.
 _hook="$_srcdir/config/tide/appearance-hook"
 start_test "tide's appearance hook restyles for the scheme now, and sets none"

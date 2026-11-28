@@ -206,27 +206,6 @@ inhibit taken while idle and held through your return, so this waits for
 the distros conf targets to ship 0.1.8; drop this note then. (Codex on
 mikelward/conf#414.)
 
-## Close theme.sh's gaps when following tide's shell
-
-When the theme daemon's first `theme.sh follow` and tide's first
-appearance hook overlap at login, and the scheme changed between them, the
-first releases its lock once swaync is forked, before it has exec'd. In
-that window the second run's `pkill -x swaync` can't see it (the child's
-name is still `sh`), so two swaync can start, and the old style can win
-the D-Bus name until the next switch. It needs a change in that
-millisecond window at login. A fix would keep the lock until swaync owns
-`org.freedesktop.Notifications` (bounded), or have swaync reload its style
-(`swaync-client --reload-css` with a style path swaync re-reads) instead of
-restarting it. (Codex on mikelward/conf#386.)
-
-Related: the theme daemon checks once, at startup, whether tide's shell
-can set the color scheme. If a dconf lock on it appears mid-session, the
-hook steps aside but the daemon is still in its idle loop, so swaync and
-the wallpaper stay as they were until the next login. A fix would have
-the daemon recheck `gsettings writable` at each clock boundary and fall
-back to the clock loop when it turns false. Locks are set by an admin,
-and rarely mid-session, so this waits.
-
 ## Get perf stats, then settle on one history entry point: native or atuin
 
 The shell now has two history back ends in play — zsh's own in-memory
