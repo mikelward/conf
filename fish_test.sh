@@ -1184,6 +1184,16 @@ result="$(_fish_run '
 ')"
 assert_equal "$_rd_proj" "$result"
 
+start_test "fish rd outside a repo stays in cwd instead of cd-ing to HOME"
+result="$(_fish_run '
+    function projectroot; return 1; end
+    cd '"$_rd_proj/src/lib"'
+    rd
+    set -l rc $status
+    echo "$rc:"(pwd)
+')"
+assert_equal "1:$_rd_proj/src/lib" "$result"
+
 ###############
 # TEST: find_up finds file in ancestor directory
 

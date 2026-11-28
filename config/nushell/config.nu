@@ -1637,7 +1637,10 @@ def pr [] { projectroot }
 def py  [...args] { ^python ...$args }
 def py2 [...args] { ^python2 ...$args }
 def py3 [...args] { ^python3 ...$args }
-def --env rd [] { cd (projectroot) }
+def --env rd [] {
+    let root = (projectroot)
+    if ($root | is-not-empty) { cd $root }
+}
 def rg [...args] { ^rg --follow --line-number ...$args }
 def rh [...args] { gh-search ...$args | last 20 }
 def s [...args] { ^subl ...$args }
