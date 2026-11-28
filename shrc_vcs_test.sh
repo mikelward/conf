@@ -555,6 +555,27 @@ start_test "_github_review dangling --head errors instead of looping"
 github_review --head >/dev/null 2>&1
 assert_equal "1" "$?"
 
+start_test "_github_review resolves GIT_DIR in secondary jj workspace with git_target"
+_jj_main="$_testdir/jj_main"
+_jj_sec="$_testdir/jj_sec"
+mkdir -p "$_jj_main/.jj/repo/store" "$_jj_main/custom-git" "$_jj_sec/.jj"
+printf 'git\n' > "$_jj_main/.jj/repo/store/type"
+printf '../../../custom-git\n' > "$_jj_main/.jj/repo/store/git_target"
+printf '../../jj_main/.jj/repo' > "$_jj_sec/.jj/repo"
+_gh_env_bin="$_testdir/gh_env_bin"
+mkdir -p "$_gh_env_bin"
+cat > "$_gh_env_bin/gh" <<'EOF'
+#!/bin/sh
+if test "$1" = "pr" && test "$2" = "view"; then
+    printf '%s\n' "${GIT_DIR:-UNSET}"
+    exit 0
+fi
+exit 1
+EOF
+chmod +x "$_gh_env_bin/gh"
+result=$(cd "$_jj_sec" && PATH="$_gh_env_bin:$PATH" _github_review)
+assert_equal "$_jj_sec/.jj/../../jj_main/.jj/repo/store/../../../custom-git" "$result"
+
 start_test "rd outside a repo stays in cwd and returns non-zero"
 _rd_outside=$(mktemp -d)
 (
