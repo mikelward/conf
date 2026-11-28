@@ -143,9 +143,33 @@ apply() {
         # pkill doesn't wait. A swaync started while the old one still holds
         # org.freedesktop.Notifications can't take it, and once the old one
         # exits there's none, so the old one is waited for, 5 s at most.
-        if pkill -u "$uid" -x swaync 2>/dev/null; then
+        # Also stop any prior child recorded in swaync.pid that hasn't finished
+        # exec'ing swaync yet (its comm is still sh or systemd-cat, so pkill -x
+        # swaync would miss it).
+        swaync_pidfile="${XDG_RUNTIME_DIR:-/tmp}/swaync.pid"
+        _stopped=0
+        if test -f "$swaync_pidfile"; then
+            read -r _old_pid _old_start < "$swaync_pidfile" 2>/dev/null || _old_pid=
+            case "$_old_pid" in
+                ''|*[!0-9]*) _old_pid= ;;
+            esac
+            if test -n "$_old_pid" && test -n "${_old_start:-}" && kill -0 "$_old_pid" 2>/dev/null; then
+                _old_info=$(ps -o uid=,comm=,lstart= -p "$_old_pid" 2>/dev/null || true)
+                read -r _old_uid _old_comm _cur_start <<EOF
+$_old_info
+EOF
+                if test "${_old_uid:-}" = "$uid" && test "${_cur_start:-}" = "$_old_start"; then
+                    case "${_old_comm:-}" in
+                        swaync|systemd-cat|sh|dash|bash)
+                            kill "$_old_pid" 2>/dev/null && _stopped=1
+                            ;;
+                    esac
+                fi
+            fi
+        fi
+        if pkill -u "$uid" -x swaync 2>/dev/null || test "$_stopped" -eq 1; then
             _waited=0
-            while pgrep -u "$uid" -x swaync >/dev/null 2>&1 && test "$_waited" -lt 50; do
+            while { pgrep -u "$uid" -x swaync >/dev/null 2>&1 || { test "$_stopped" -eq 1 && case "$(ps -o stat= -p "$_old_pid" 2>/dev/null)" in ''|*Z*) false ;; *) true ;; esac; }; } && test "$_waited" -lt 50; do
                 sleep 0.1
                 _waited=$((_waited + 1))
             done
@@ -168,6 +192,13 @@ apply() {
         else
             # No systemd-cat, or no journal: where this script's errors go.
             swaync --style "$sstyle" >/dev/null 8>&- &
+        fi
+        _new_pid=$!
+        _new_start=$(ps -o lstart= -p "$_new_pid" 2>/dev/null || true)
+        if test -n "$_new_start"; then
+            printf '%s %s\n' "$_new_pid" "$_new_start" > "$swaync_pidfile" 2>/dev/null || true
+        else
+            rm -f "$swaync_pidfile" 2>/dev/null || true
         fi
     else
         echo "$0: swaync isn't installed, so there are no notifications" >&2
