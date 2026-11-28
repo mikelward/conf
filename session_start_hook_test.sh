@@ -334,6 +334,37 @@ start_test "does not promise a skip it cannot deliver"
 assert_contains "will fail rather than skip" "$_err"
 rm -rf "$_stubs"
 
+# Same for nu: Makefile gates on `command -v nu` alone, so a broken nu on PATH
+# takes the run branch and fails the suite unless replaced in place.
+start_test "replaces a nu that is on PATH but will not run"
+_stubs=$(_stub_dir 0)
+_early=$(mktemp -d)
+_present "$_stubs/shellcheck" "$_stubs/elvish"
+printf '#!/bin/sh\nexit 127\n' >"$_early/nu"
+chmod +x "$_early/nu"
+_err=$(CLAUDE_CODE_REMOTE=true PATH="$_early:$_stubs" "$_hook" 2>&1 >/dev/null)
+assert_equal "0" "$?"
+start_test "overwrites the nu that resolved, not /usr/local/bin"
+assert_contains "$_early/nu" "$(cat "$_stubs/calls" 2>/dev/null)"
+start_test "leaves a runnable nu where the broken one was"
+assert_true test -x "$_early/nu"
+assert_equal "version: 9.9.9" "$("$_early/nu" --version)"
+start_test "reports the nu replacement rather than a skip"
+assert_contains "installed nushell: version: 9.9.9" "$_err"
+rm -rf "$_stubs" "$_early"
+
+start_test "says the suite will fail when a broken nu cannot be replaced"
+_stubs=$(_stub_dir 0)
+_present "$_stubs/shellcheck" "$_stubs/elvish"
+printf '#!/bin/sh\nexit 127\n' >"$_stubs/nu"
+printf '#!/bin/sh\necho "curl $*" >>"%s/calls"\nexit 22\n' "$_stubs" >"$_stubs/curl"
+chmod +x "$_stubs/nu" "$_stubs/curl"
+_err=$(CLAUDE_CODE_REMOTE=true PATH="$_stubs" "$_hook" 2>&1 >/dev/null)
+assert_equal "0" "$?"
+start_test "does not promise a nu skip it cannot deliver"
+assert_contains "will fail rather than skip" "$_err"
+rm -rf "$_stubs"
+
 # The one way this container can differ from the CI runner: the runner is known
 # to ship Go, and an image here that does not would otherwise fail with `go:
 # command not found` and no clue that the toolchain, not the build, was the

@@ -113,12 +113,13 @@ install_shellcheck() {
 }
 
 install_nu() {
+    _dest=${1:-/usr/local/bin/nu}
     url="https://github.com/nushell/nushell/releases/download/$NU_VERSION/nu-$NU_VERSION-x86_64-unknown-linux-gnu.tar.gz"
     curl "${curl_opts[@]}" "$url" -o "$tmp/nu.tar.gz" || return 1
     verify_sha256 "$tmp/nu.tar.gz" "$NU_SHA256" || return 1
     tar -xzf "$tmp/nu.tar.gz" -C "$tmp" || return 1
     verify_runs "$tmp/nu-$NU_VERSION-x86_64-unknown-linux-gnu/nu" nushell || return 1
-    install -m 755 "$tmp/nu-$NU_VERSION-x86_64-unknown-linux-gnu/nu" /usr/local/bin/nu || return 1
+    install -m 755 "$tmp/nu-$NU_VERSION-x86_64-unknown-linux-gnu/nu" "$_dest" || return 1
 }
 
 # Go is not always on PATH even where it is installed: this image keeps it at
@@ -207,14 +208,15 @@ else
 fi
 
 # Not fatal: every other test still runs, the nu-native ones just skip.
-if command -v nu >/dev/null 2>&1; then
+# A present-but-broken nu does not skip because Makefile gates on `command -v
+# nu` alone, so replace it in place, mirroring elvish below.
+if _nu=$(command -v nu 2>/dev/null); then
     if _version=$(nu_version); then
         report_version nushell "$_version"
+    elif install_nu "$_nu" && _version=$(nu_version); then
+        report_version nushell "$_version"
     else
-        # Not "will skip": Makefile:207 gates on `command -v nu` alone, so a nu
-        # that resolves but will not run takes the run branch. Reported rather
-        # than rebuilt over — unlike elvish, replacing it is a 76 MB download.
-        echo "session-start: nu is on PATH but will not run; the nushell suite will fail rather than skip" >&2
+        echo "session-start: nu is on PATH but will not run and could not be replaced; the nushell suite will fail rather than skip" >&2
     fi
 elif install_nu; then
     if _version=$(nu_version); then
