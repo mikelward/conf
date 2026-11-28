@@ -30,7 +30,7 @@ lock_cmd='pidof swaylock || swaylock -f'
 
 # Replace any previous instance (reload-safe; -x matches the exact name so
 # this script's own process is not a candidate).
-pkill -x swayidle 2>/dev/null
+pkill -u "$(id -u)" -x swayidle 2>/dev/null
 
 exec swayidle -w \
     timeout "$dim" 'brightnessctl -s set 10%' resume 'brightnessctl -r' \

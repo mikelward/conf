@@ -316,8 +316,8 @@ assert_contains "exec_always ~/.config/sway/scripts/idle.sh \$idle_dim_timeout \
 _plain_idle=$(grep -E '^exec (swayidle|~/.config/sway/scripts/idle.sh)' "$_sway" || true)
 assert_equal "" "$_plain_idle"
 
-start_test "idle.sh replaces any previous swayidle instance"
-assert_contains "pkill -x swayidle" "$_idle_body"
+start_test "idle.sh replaces any previous swayidle instance for this user only"
+assert_contains 'pkill -u "$(id -u)" -x swayidle' "$_idle_body"
 
 start_test "idle.sh dims, locks, blanks, suspends, and locks before sleep"
 assert_contains "brightnessctl -s set 10%" "$_idle_body"
