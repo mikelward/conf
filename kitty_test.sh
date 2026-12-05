@@ -167,4 +167,67 @@ start_test "Ctrl+N opens a new OS window, and nothing else takes it"
 assert_true grep -Eq '^map +ctrl\+n +new_os_window$' "$_kitty_conf"
 assert_true test "$(grep -Ec '^map +ctrl\+n ' "$_kitty_conf" "$_macos_conf" | awk -F: '{ n += $2 } END { print n }')" -eq 1
 
+start_test "a bell asks for attention to its window on every OS, so tide can mark it"
+assert_true test -z "$(_effective linux window_alert_on_bell)"
+assert_true test -z "$(_effective macos window_alert_on_bell)"
+
+# notifications.py runs inside kitty; stand-ins for the kitty modules it
+# imports record each bell rung and each error logged.
+_notify() {
+    python3 -I - "$_srcdir/config/kitty/notifications.py" "$@" <<'PY'
+import runpy, sys, types
+
+script, channel, *open_ids = sys.argv[1:]
+rung, logged = [], []
+
+class Screen:
+    def __init__(self, wid):
+        self.wid = wid
+    def bell(self):
+        if self.wid == 13:
+            raise RuntimeError('no screen')
+        rung.append(self.wid)
+
+class Window:
+    def __init__(self, wid):
+        self.screen = Screen(wid)
+
+class Boss:
+    window_id_map = {int(i): Window(int(i)) for i in open_ids}
+
+kitty = types.ModuleType('kitty')
+fdt = types.ModuleType('kitty.fast_data_types')
+fdt.get_boss = lambda: Boss()
+utils = types.ModuleType('kitty.utils')
+utils.log_error = lambda *a: logged.append(' '.join(map(str, a)))
+sys.modules.update({'kitty': kitty, 'kitty.fast_data_types': fdt, 'kitty.utils': utils})
+
+nc = types.SimpleNamespace(channel_id=int(channel), title='Claude Code')
+filtered = runpy.run_path(script)['main'](nc)
+print(f'filtered={filtered} rung={rung} logged={len(logged)}')
+for line in logged:
+    print(line)
+PY
+}
+
+if command -v python3 >/dev/null 2>&1; then
+    start_test "a notification rings the bell in the window that sent it, and still shows"
+    assert_equal "filtered=False rung=[7] logged=0" "$(_notify 7 3 7 9)"
+
+    start_test "kitty's own notification, from no window, rings no bell"
+    assert_equal "filtered=False rung=[] logged=0" "$(_notify 0 3 7)"
+
+    start_test "a notification from a window that's gone rings nothing, and says so"
+    _out=$(_notify 8 7)
+    assert_equal "filtered=False rung=[] logged=1" "$(printf '%s\n' "$_out" | head -n 1)"
+    assert_true test -n "$(printf '%s' "$_out" | grep 'window 8 is gone')"
+
+    start_test "a bell that fails is logged, and the notification still shows"
+    _out=$(_notify 13 13)
+    assert_equal "filtered=False rung=[] logged=1" "$(printf '%s\n' "$_out" | head -n 1)"
+    assert_true test -n "$(printf '%s' "$_out" | grep 'could not ring the bell in window 13')"
+else
+    echo "SKIP: notifications.py's tests need python3"
+fi
+
 test_summary "kitty_test"
