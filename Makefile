@@ -423,6 +423,7 @@ $(CACHE)/test-karabiner.stamp: \
 test-karabiner: $(CACHE)/test-karabiner.stamp
 
 $(CACHE)/test-kitty.stamp: config/kitty/kitty.conf config/kitty/macos.conf config/kitty/tide-bell \
+                          config/kitty/notifications.py \
                           kitty_test.sh shrc_test_lib.sh | $(CACHE)
 	@sh kitty_test.sh
 	@touch $@
