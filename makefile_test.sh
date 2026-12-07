@@ -343,6 +343,51 @@ start_test "install-vcs-built installs the portable vcs when the built one is ki
 assert_contains "PORTABLE-INSTALL" "$_ivb_out"
 assert_contains "won't run on this machine" "$_ivb_out"
 assert_not_contains "GO-INSTALL" "$_ivb_out"
+
+# Under Santa Lockdown, install-vcs-built and install-vcs must install the
+# portable vcs directly without executing (or building) vcs/vcs, so macOS
+# does not show a Santa block alert.
+_santa_bin="$_ivb_dir/santa-bin"
+mkdir "$_santa_bin"
+cat > "$_santa_bin/santactl" <<'STUB'
+#!/bin/sh
+printf '>>> Daemon Info\n  Mode                       | Lockdown\n'
+STUB
+chmod +x "$_santa_bin/santactl"
+printf '#!/bin/sh\necho EXECUTED-VCS\nexit 0\n' > "$_ivb_dir/vcs/vcs"
+chmod +x "$_ivb_dir/vcs/vcs"
+_ivb_out=$(PATH="$_santa_bin:$PATH" make -s -C "$_ivb_dir" install-vcs-built 2>&1)
+start_test "install-vcs-built skips executing vcs/vcs under Santa Lockdown"
+assert_contains "PORTABLE-INSTALL" "$_ivb_out"
+assert_contains "Santa is in Lockdown" "$_ivb_out"
+assert_not_contains "GO-INSTALL" "$_ivb_out"
+assert_not_contains "EXECUTED-VCS" "$_ivb_out"
+
+# Test install-vcs under Santa Lockdown with a fake git so vcs-sync succeeds
+# and a fake vcs/Makefile default target that yells if vcs-build runs.
+cat > "$_santa_bin/git" <<'STUB'
+#!/bin/sh
+exit 0
+STUB
+chmod +x "$_santa_bin/git"
+mkdir -p "$_ivb_dir/vcs/.git"
+printf 'all:\n\t@echo GO-BUILD\ninstall:\n\t@echo GO-INSTALL\ninstall-portable:\n\t@echo PORTABLE-INSTALL\n' \
+    > "$_ivb_dir/vcs/Makefile"
+_ivb_out=$(PATH="$_santa_bin:$PATH" make -s -C "$_ivb_dir" install-vcs 2>&1)
+start_test "install-vcs skips vcs-build and installs portable under Santa Lockdown"
+assert_contains "PORTABLE-INSTALL" "$_ivb_out"
+assert_not_contains "GO-BUILD" "$_ivb_out"
+assert_not_contains "GO-INSTALL" "$_ivb_out"
+assert_not_contains "EXECUTED-VCS" "$_ivb_out"
+
+cat > "$_santa_bin/santactl" <<'STUB'
+#!/bin/sh
+printf '>>> Daemon Info\n  Mode                       | Monitor\n'
+STUB
+_ivb_out=$(PATH="$_santa_bin:$PATH" make -s -C "$_ivb_dir" install-vcs-built 2>&1)
+start_test "install-vcs-built still installs Go vcs when Santa is in Monitor mode"
+assert_contains "GO-INSTALL" "$_ivb_out"
+assert_not_contains "PORTABLE-INSTALL" "$_ivb_out"
 rm -rf "$_ivb_dir"
 
 start_test "install depends on install-dotfiles"

@@ -69,12 +69,67 @@ fi
 # XXX temporarily disabled due to https://github.com/kovidgoyal/kitty/issues/1867
 #test -f "$HOME"/.exitrc && trap '. "$HOME/.exitrc"' EXIT
 
-# Build and install vcs tools from the submodule if present and Go is available.
-# make is a no-op (~30ms) when sources haven't changed, so this is safe on every login.
-if test -f "$HOME/conf/vcs/Makefile" && command -v go >/dev/null 2>&1; then
-    profile_log "building vcs"
-    make -C "$HOME/conf/vcs" install PREFIX="$HOME/.local" >/dev/null 2>&1 \
-        || profile_log "building vcs failed"
+# Install or update vcs from the checkout in ~/conf/vcs.
+# Where the portable version is already installed (e.g. put there by setup
+# on a machine that blocks ~/.local/bin binaries) or Santa is in Lockdown mode,
+# update the portable scripts without building or running the Go binary -- a
+# compiled binary would overwrite the portable script and trigger a Santa
+# block on every login. Otherwise build the Go binaries when Go is available,
+# and install them only if the built binary actually runs here.
+if test -f "$HOME/conf/vcs/Makefile"; then
+    _vcs_portable=0
+    if test -f "$HOME/.local/bin/vcs-py" && ! test -f "$HOME/.local/bin/vcs-git"; then
+        _vcs_portable=1
+    elif command -v santactl >/dev/null 2>&1; then
+        # A failing santactl counts as not locked down; login stays quiet.
+        _vcs_santa=$(santactl status 2>/dev/null) || _vcs_santa=
+        if printf '%s\n' "$_vcs_santa" \
+                | grep -Eqi '^[[:space:]]*Mode[[:space:]]*\|[[:space:]]*Lockdown'; then
+            _vcs_portable=1
+        fi
+    fi
+    if test "$_vcs_portable" = 1; then
+        profile_log "installing portable vcs"
+        # Login stays quiet; failures are logged via profile_log.
+        make -C "$HOME/conf/vcs" install-portable PREFIX="$HOME/.local" >/dev/null 2>&1 \
+            || profile_log "installing portable vcs failed"
+    elif command -v go >/dev/null 2>&1; then
+        profile_log "building vcs"
+        if test -x "$HOME/.local/bin/vcs-git" \
+                && "$HOME/.local/bin/vcs" version >/dev/null 2>&1; then
+            # Go vcs is already installed and runs here: one make install call.
+            if make -C "$HOME/conf/vcs" install PREFIX="$HOME/.local" >/dev/null 2>&1; then
+                if test -f "$HOME/.local/bin/vcs" \
+                        && ! "$HOME/.local/bin/vcs" version >/dev/null 2>&1; then
+                    profile_log "installed vcs won't run; installing portable vcs"
+                    make -C "$HOME/conf/vcs" install-portable PREFIX="$HOME/.local" >/dev/null 2>&1 \
+                        || profile_log "installing portable vcs failed"
+                fi
+            else
+                profile_log "building vcs failed"
+            fi
+        elif make -C "$HOME/conf/vcs" >/dev/null 2>&1; then
+            if "$HOME/conf/vcs/vcs" version >/dev/null 2>&1; then
+                if make -C "$HOME/conf/vcs" install PREFIX="$HOME/.local" >/dev/null 2>&1; then
+                    if test -f "$HOME/.local/bin/vcs" \
+                            && ! "$HOME/.local/bin/vcs" version >/dev/null 2>&1; then
+                        profile_log "installed vcs won't run; installing portable vcs"
+                        make -C "$HOME/conf/vcs" install-portable PREFIX="$HOME/.local" >/dev/null 2>&1 \
+                            || profile_log "installing portable vcs failed"
+                    fi
+                else
+                    profile_log "installing vcs failed"
+                fi
+            else
+                profile_log "built vcs won't run; installing portable vcs"
+                make -C "$HOME/conf/vcs" install-portable PREFIX="$HOME/.local" >/dev/null 2>&1 \
+                    || profile_log "installing portable vcs failed"
+            fi
+        else
+            profile_log "building vcs failed"
+        fi
+    fi
+    unset _vcs_portable _vcs_santa
 fi
 
 if test -t 0; then

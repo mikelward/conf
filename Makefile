@@ -15,18 +15,29 @@ install-dotfiles:
 # building+installing, so an installer always ships the latest even if
 # conf hasn't been pulled recently. The recipe sequences vcs-sync and
 # vcs-build via sub-make so `make -j install-vcs` doesn't run the
-# clone/pull concurrently with the build.
+# clone/pull concurrently with the build. Under Santa's Lockdown mode,
+# skip the Go build and install the portable version directly so macOS
+# does not show a Santa block alert.
 install-vcs:
 	$(MAKE) vcs-sync
-	$(MAKE) vcs-build
-	$(MAKE) install-vcs-built
+	@if command -v santactl >/dev/null 2>&1 \
+		&& santactl status 2>/dev/null | grep -Eqi '^[[:space:]]*Mode[[:space:]]*\|[[:space:]]*Lockdown'; then \
+		echo "Santa is in Lockdown mode, so installing the portable vcs" >&2; \
+		$(MAKE) -C vcs install-portable; \
+	else \
+		$(MAKE) vcs-build && $(MAKE) install-vcs-built; \
+	fi
 
 # install-vcs-built installs the vcs just built, or, where that binary won't
 # run (a Mac whose Santa is in Lockdown mode, or a policy that kills
 # unapproved binaries), vcs's portable version: a sh script and a Python one,
 # which run under the system's sh and python3.
 install-vcs-built:
-	@if vcs/vcs version >/dev/null 2>&1; then \
+	@if command -v santactl >/dev/null 2>&1 \
+		&& santactl status 2>/dev/null | grep -Eqi '^[[:space:]]*Mode[[:space:]]*\|[[:space:]]*Lockdown'; then \
+		echo "Santa is in Lockdown mode, so installing the portable vcs" >&2; \
+		$(MAKE) -C vcs install-portable; \
+	elif vcs/vcs version >/dev/null 2>&1; then \
 		$(MAKE) -C vcs install; \
 	else \
 		echo "The vcs just built won't run on this machine, so installing its portable version" >&2; \
