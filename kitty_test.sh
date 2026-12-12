@@ -171,6 +171,10 @@ start_test "a bell asks for attention to its window on every OS, so tide can mar
 assert_true test -z "$(_effective linux window_alert_on_bell)"
 assert_true test -z "$(_effective macos window_alert_on_bell)"
 
+start_test "kitty does not remember window size or maximized state across launches"
+assert_true test "$(_effective linux remember_window_size)" = no
+assert_true test "$(_effective macos remember_window_size)" = no
+
 # notifications.py runs inside kitty; stand-ins for the kitty modules it
 # imports record each bell rung and each error logged.
 _notify() {
