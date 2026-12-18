@@ -1,7 +1,7 @@
 ---
 trigger: always_on
 alwaysApply: true
-last_modified: 2026-12-12
+last_modified: 2026-12-18
 ---
 
 ## Fleet conventions
@@ -20,8 +20,13 @@ Shared by every mikelward repo and the user-level agent config; canonical in mik
 ### Talking to the user
 
 - **Questions**. One at a time; wait for the answer.
-- **Messages**. Send one only for a question, a blocker, something to act on, or a change
-  of plan. No progress reports or narrating events.
+- **Before editing**. Before your first edit, git write, or PR for a request (including
+  after a resume), output a 1–3 line summary of the concrete changes you're about to make,
+  then proceed without waiting for confirmation.
+- **Mistakes**. Don't apologize; state what prevents it from happening again.
+- **Messages**. Beyond that pre-edit summary, send a message only for a question, a
+  blocker, something to act on, or a change of plan. No progress reports or narrating
+  steps.
 - **Claude Code**. It reliably shows only a turn's last message; put everything there.
 - **Replies**. Short, key point first, ending with open PR links and any pending
   question.
@@ -114,7 +119,5 @@ Shared by every mikelward repo and the user-level agent config; canonical in mik
 - **Portability**. Flag anything that won't run on Linux and macOS.
 - **UI text**. Words a person would say, as few as do the job. Say what a setting does;
   leave out what works by default, what the screen already shows, and how it works.
-- **Screenshots**. Every UI change includes screenshots of the changed UI in both chat and
-  the PR comments.
 - **Terminology**. Standard domain terms, never coined ones: "Text console layout is
   Dvorak", not "The text consoles type Dvorak"; "dimming inactive windows", not "the dim".
