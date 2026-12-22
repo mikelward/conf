@@ -1,7 +1,7 @@
 ---
 trigger: always_on
 alwaysApply: true
-last_modified: 2026-12-18
+last_modified: 2026-12-22
 ---
 
 # conf
@@ -72,7 +72,8 @@ Shared by every mikelward repo and the user-level agent config; canonical in mik
 ### Reviews
 
 - **Codex**. It reviews automatically. Fix, decline with a reason, or defer to `TODO.md`
-  every comment; reply citing the commit, then resolve.
+  every comment; reply citing the commit, then resolve (use `minimizeComment` with
+  `classifier: RESOLVED` for PR-level `codex-code-review-finding` issue comments).
 - **Merit**. Codex over-reads rules, privacy especially: quote and decline rather than
   cripple the code. Design changes are the user's call.
 - **Verdict**. 👍 is clean, 👀 is reviewing. Only the code review gates merging: its
