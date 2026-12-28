@@ -12,6 +12,16 @@ on:
     # as satisfied, so skipping the lane on a "harmless" edit would let a
     # newer skipped run replace a red verdict on the same head.
     types: [opened, synchronize, reopened, edited]
+  # `pull_request_target` as well: its job definitions load from main, so a
+  # pull request editing this file can't rewrite the ones that post `lanes` as
+  # the lanes App (`init` and `finalize`). Two rules keep that safe: every job
+  # that reads the pull request checks out its merge ref explicitly, and no job
+  # that runs its code names a secret or holds a write token.
+  #
+  # TEMPORARY: `pull_request` and the `lanes` job stay until the
+  # ruleset takes `lanes` from the App. Until then a pull request runs twice.
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
   # No workflow_dispatch: a dispatched run's workflow definition comes from
   # whichever ref was dispatched against, so dispatching against a PR branch
   # would run THAT branch's own copy of this file — a PR could rewrite the
@@ -25,8 +35,11 @@ on:
   # API from a trusted ref, instead of relying on the per-job check-run).
 
 # Cancel older runs on the same ref when a new push lands.
+# Keyed on the pull request, not the ref, which is main for every
+# `pull_request_target` run, and on the event, so a pull request's two runs
+# don't cancel each other.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ format('{0}-{1}', github.event_name, github.event.pull_request.number || github.ref) }}
   cancel-in-progress: true
 
 # Read-only job; restrict GITHUB_TOKEN to the minimum scope rather than
@@ -38,6 +51,24 @@ permissions:
   pull-requests: read
 
 jobs:
+  # Posts a pending `lanes` status as the lanes App before anything else runs.
+  # Only where the workflow file is main's: `pull_request` runs the pull
+  # request's own copy, and the `lanes` environment admits only main. No
+  # checkout: it reads nothing from the pull request.
+  init:
+    name: init
+    if: github.ref == 'refs/heads/main' && github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: lanes
+    permissions: {}
+    steps:
+      - uses: mikelward/lanes@main
+        with:
+          mode: init
+          app-id: ${{ secrets.LANES_APP_ID }}
+          app-private-key: ${{ secrets.LANES_APP_PRIVATE_KEY }}
+
   # Decides whether the test job may skip: true only when every changed
   # file in the PR is housekeeping (markdown — see .github/lanes.conf for
   # the rule; the engine is mikelward/lanes). Pushes to main are always
@@ -52,7 +83,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ github.event.pull_request.number && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
+          # checkout refuses a fork's ref under pull_request_target without
+          # this. Safe: no job here that runs it holds a secret or a write token.
+          allow-unsafe-pr-checkout: true
           persist-credentials: false
+      # Here rather than in the test job, which a docs-only diff skips, and
+      # docs-only diffs are the ones that grow the rule files.
+      - name: rule files fit Antigravity's 24 KB cap
+        run: ./scripts/check-rule-size.sh
       - uses: mikelward/lanes@main
         id: lane
         with:
@@ -74,6 +113,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.number && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
+          # checkout refuses a fork's ref under pull_request_target without
+          # this. Safe: no job here that runs it holds a secret or a write token.
+          allow-unsafe-pr-checkout: true
           path: with space/conf
           submodules: recursive
           # Read-only test job; don't leave a write-capable token in
@@ -115,11 +158,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ github.event.pull_request.number && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
+          # checkout refuses a fork's ref under pull_request_target without
+          # this. Safe: no job here that runs it holds a secret or a write token.
+          allow-unsafe-pr-checkout: true
           persist-credentials: false
-      # Here rather than in the test job, which a docs-only diff skips, and
-      # docs-only diffs are the ones that grow the rule files.
-      - name: rule files fit Antigravity's 24 KB cap
-        run: ./scripts/check-rule-size.sh
       - uses: mikelward/lanes@main
         with:
           mode: gate
@@ -131,3 +174,32 @@ jobs:
           base-sha: ${{ needs.classify.outputs.base_sha }}
           results: >-
             test=${{ needs.test.result }}
+
+  # Publishes the verdict as the App's `lanes` status, which is what the
+  # ruleset is to require once the App has posted it. The `lanes` job above is
+  # not skipped on `pull_request_target`: GitHub counts a skipped required
+  # check as passed.
+  finalize:
+    name: Publish the lanes status
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [init, classify, test]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'workflow_dispatch' }}
+    environment: lanes
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.number && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
+          # As above. The checkout is read for .github/lanes.conf, never run.
+          allow-unsafe-pr-checkout: true
+          persist-credentials: false
+      - uses: mikelward/lanes@main
+        with:
+          mode: gate
+          pr: ${{ github.event.pull_request.number }}
+          classify-result: ${{ needs.classify.result }}
+          base-sha: ${{ needs.classify.outputs.base_sha }}
+          results: >-
+            test=${{ needs.test.result }}
+          app-id: ${{ secrets.LANES_APP_ID }}
+          app-private-key: ${{ secrets.LANES_APP_PRIVATE_KEY }}

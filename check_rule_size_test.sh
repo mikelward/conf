@@ -46,8 +46,8 @@ assert_false sh_quiet "$_check" "$_tmp/missing.md"
 start_test "with no arguments it checks both AGENTS.md files, which fit"
 assert_true sh -c 'cd "$1" && sh scripts/check-rule-size.sh' sh "$_srcdir"
 
-start_test "CI runs it in the lanes job, which docs-only pull requests still get"
-_lanes=$(sed -n '/^  lanes:/,$p' "$_ci")
-assert_contains "scripts/check-rule-size.sh" "$_lanes"
+start_test "CI runs it in the classify job, which docs-only pull requests still get"
+_classify=$(sed -n '/^  classify:/,/^  test:/p' "$_ci")
+assert_contains "scripts/check-rule-size.sh" "$_classify"
 
 test_summary "check-rule-size"
