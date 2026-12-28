@@ -170,6 +170,68 @@ result=$(HOME="$_ghosthome" run_interactive_with_timeout 10 zsh --no-rcs -i -c '
 assert_contains "probe:set" "$result"
 assert_not_contains "bad math expression" "$result"
 
+# Regression: init_zsh_autosuggestions loads the plugin inside `emulate zsh -c`,
+# which attaches sticky default-zsh emulation (AUTO_CD off, EXTENDED_GLOB off,
+# KSH_ARRAYS off) to every function the plugin defines -- including its widget
+# wrappers. Without restoring the shell's live options around the delegated
+# original widget in _zsh_autosuggest_invoke_original_widget, every wrapped
+# completion widget runs with AUTO_CD off, so `_autocd` skips `_cd` and bare
+# directory completion (like `Down<TAB>` -> `Downloads/`) silently fails.
+# Verify that (1) the delegated widget sees shrc's live options, (2) plugin code
+# after delegation still runs in native zsh (no KSH_ARRAYS math error), and
+# (3) interactive option changes (unsetopt AUTO_CD) take effect on the next
+# precmd.
+start_test "zsh-autosuggestions preserves shell options across wrapped widgets"
+_zasopt_home="$_testdir/zas-opts-home"
+mkdir -p "$_zasopt_home/.zsh/zsh-autosuggestions"
+cat >"$_zasopt_home/.zsh/zsh-autosuggestions/zsh-autosuggestions.zsh" <<'PLUGIN'
+_zsh_autosuggest_invoke_original_widget() {
+    (( $# )) || return 0
+    local original_widget_name="$1"
+    shift
+    if (( ${+widgets[$original_widget_name]} )); then
+        zle $original_widget_name -- $@
+    fi
+}
+_zas_nested_inner() {
+    # Mirrors _zsh_autosuggest_highlight_apply running when a wrapped widget
+    # (e.g. fzf-completion) recursively invokes another wrapped widget
+    # (expand-or-complete): sticky emulation must re-enter native zsh so
+    # $#POSTDISPLAY does not fail under KSH_ARRAYS.
+    if (( $#POSTDISPLAY )); then
+        print -r -- "nested:native-ok"
+    fi
+}
+_zas_wrapped_probe() {
+    _zsh_autosuggest_invoke_original_widget _zas_orig_probe
+    # Runs after the original widget returns: must still be native zsh
+    # (localoptions restored), or $#POSTDISPLAY fails under KSH_ARRAYS.
+    if (( $#POSTDISPLAY )); then
+        print -r -- "post:native-ok"
+    fi
+}
+PLUGIN
+result=$(HOME="$_zasopt_home" run_interactive_with_timeout 10 zsh --no-rcs -i -c '
+    source '"$_srcdir_q"'/shrc >/dev/null 2>&1
+    _zas_orig_probe_fn() {
+        print -r -- "opts:autocd=$([[ -o autocd ]] && echo on || echo off) extglob=$([[ -o extendedglob ]] && echo on || echo off) ksharrays=$([[ -o ksharrays ]] && echo on || echo off)"
+        _zas_nested_inner
+    }
+    builtin zle -N _zas_orig_probe _zas_orig_probe_fn
+    zle() { _zas_orig_probe_fn }
+    POSTDISPLAY=hello
+    _zas_wrapped_probe
+    unsetopt AUTO_CD
+    for _fn in "${precmd_functions[@]}"; do "$_fn"; done
+    _zas_wrapped_probe
+' </dev/null 2>&1)
+assert_contains "opts:autocd=on extglob=on ksharrays=on" "$result"
+assert_contains "nested:native-ok" "$result"
+assert_contains "post:native-ok" "$result"
+assert_contains "opts:autocd=off extglob=on ksharrays=on" "$result"
+assert_not_contains "bad math expression" "$result"
+
+
 # The ghost renders in a recessive, non-bold gray. shrc bolds only the typed
 # buffer (via the _shrc_bold_input region_highlight hook), not the whole zle
 # line, so the ghost -- drawn in POSTDISPLAY past $#BUFFER -- is never in the
@@ -851,6 +913,148 @@ WHERE keymap=emacs line=0 buffer=[]
 NATIVE
 WHERE keymap=emacs line=0 buffer=[]" "$(tail -n +10 "$_ptylog")"
 fi
+
+# End-to-end live zle test: with zsh-autosuggestions wrapping completion
+# widgets under init_zsh_autosuggestions's `emulate zsh -c`, Tab on `Down` in
+# $HOME must still see AUTO_CD=on and complete `Downloads/`, rather than
+# skipping `_cd` and falling through matcher-list's subsequence stage to an
+# environment variable (`QT_WAYLAND_DISABLE_WINDOWDECORATION=`). Turning
+# AUTO_CD off interactively at the prompt must then let the fallback happen on
+# the next prompt, proving precmd tracks live option changes.
+start_test "Down<TAB> completes Downloads/ with zsh-autosuggestions wrapping completion"
+if ! zmodload zsh/zpty 2>/dev/null; then
+    echo "FAIL: $_current_test (zsh/zpty unavailable; cannot drive completion under live zle)" >&2
+    failures=$((failures + 1))
+else
+    _cdptydir="$_testdir/zle-autocd"
+    mkdir -p "$_cdptydir/Downloads" "$_cdptydir/.zsh/zsh-autosuggestions"
+    _cdptylog="$_cdptydir/log"
+    : >"$_cdptylog"
+    cat >"$_cdptydir/.zsh/zsh-autosuggestions/zsh-autosuggestions.zsh" <<'PLUGIN'
+_zsh_autosuggest_invoke_original_widget() {
+    (( $# )) || return 0
+    local original_widget_name="$1"
+    shift
+    if (( ${+widgets[$original_widget_name]} )); then
+        zle $original_widget_name -- $@
+    fi
+}
+_zsh_autosuggest_bind_expand() {
+    local w=expand-or-complete
+    [[ $widgets[$w] == completion:* ]] || return 0
+    eval "zle -C orig-1-$w ${${(s.:.)widgets[$w]}[2,3]}"
+    _zsh_autosuggest_bound_1_expand_or_complete() {
+        POSTDISPLAY=
+        _zsh_autosuggest_invoke_original_widget orig-1-expand-or-complete "$@"
+    }
+    zle -N -- "$w" _zsh_autosuggest_bound_1_expand_or_complete
+}
+autoload -Uz add-zsh-hook
+add-zsh-hook precmd _zsh_autosuggest_bind_expand
+PLUGIN
+    cat >"$_cdptydir/rc.zsh" <<PTYRC
+PS1='CDPTY%% '
+print -r -- "STARTED" >>"$_cdptylog"
+source "$_srcdir/shrc" >"$_cdptydir/shrc.out" 2>&1
+_shrc_status=\$?
+_cdpty_probe() { print -r -- "BUF=[\$BUFFER]" >>"$_cdptylog" }
+_cdpty_clear() { BUFFER=; CURSOR=0 }
+_cdpty_prompt_ready() { print -r -- "PROMPT-READY" >>"$_cdptylog" }
+zle -N _cdpty_probe
+zle -N _cdpty_clear
+for _m in emacs viins vicmd; do
+    bindkey -M \$_m '^P' _cdpty_probe
+    bindkey -M \$_m '\e[91~' _cdpty_clear
+done
+autoload -Uz add-zsh-hook
+add-zsh-hook precmd _cdpty_prompt_ready
+print -r -- "READY rc=\$_shrc_status" >>"$_cdptylog"
+PTYRC
+    zpty -b _cdzlepty "trap - EXIT
+        export HOME='$_cdptydir' ZDOTDIR='$_cdptydir' WANT_TMUX=0 WANT_SHPOOL=0
+        export QT_WAYLAND_DISABLE_WINDOWDECORATION=1
+        export PS1='CDPTY-PROMPT '
+        cd '$_cdptydir'
+        exec zsh --no-rcs -i"
+    _cdpty_wait() {
+        local _deadline=$(( SECONDS + $2 ))
+        while test "$(wc -l <"$_cdptylog")" -lt "$1"; do
+            if test $SECONDS -ge $_deadline; then
+                echo "FAIL: $_current_test (waited ${2}s for $3; log has $(wc -l <"$_cdptylog") of $1 lines)" >&2
+                echo "  log:  $(cat "$_cdptylog" | tr '\n' '|')" >&2
+                zpty -r -t _cdzlepty _ptyout 2>/dev/null
+                echo "  pty:  $(printf '%s' "${_ptyout:-<nothing>}" | tr -d '\r' | tr '\n' '|')" >&2
+                failures=$((failures + 1))
+                return 1
+            fi
+            sleep 0.05
+        done
+    }
+    _cdpty_expect() {
+        local _deadline=$(( SECONDS + $2 )) _chunk=
+        _ptyseen=
+        while true; do
+            if zpty -r -t _cdzlepty _chunk 2>/dev/null; then
+                _ptyseen="$_ptyseen$_chunk"
+                case "$_ptyseen" in *$1*) return 0 ;; esac
+            fi
+            if test $SECONDS -ge $_deadline; then
+                echo "FAIL: $_current_test (waited ${2}s for $3)" >&2
+                echo "  pty:  $(printf '%s' "${_ptyseen:-<nothing>}" | tr -d '\r' | tr '\n' '|')" >&2
+                failures=$((failures + 1))
+                return 1
+            fi
+            sleep 0.05
+        done
+    }
+    _cdpty_wait_load() {
+        local _deadline=$(( SECONDS + 90 )) _chunk=
+        _ptyseen=
+        while test "$(wc -l <"$_cdptylog")" -lt 3; do
+            if zpty -r -t _cdzlepty _chunk 2>/dev/null; then
+                _ptyseen="$_ptyseen$_chunk"
+                case "$_ptyseen" in
+                *"Ignore insecure"*)
+                    zpty -w -n _cdzlepty y
+                    _ptyseen=
+                    ;;
+                esac
+            fi
+            if test $SECONDS -ge $_deadline; then
+                echo "FAIL: $_current_test (waited 90s for shrc to load in the pty)" >&2
+                echo "  log:  $(cat "$_cdptylog" | tr '\n' '|')" >&2
+                failures=$((failures + 1))
+                return 1
+            fi
+            sleep 0.05
+        done
+    }
+    if _cdpty_expect 'CDPTY-PROMPT' 30 "the pty shell's first prompt"; then
+        zpty -w -n _cdzlepty "source '$_cdptydir/rc.zsh'"$'\n'
+    fi
+    if _cdpty_wait 1 30 "the rc file to start" && _cdpty_wait_load; then
+        # Line 3 is PROMPT-READY after precmd bound the wrapper and snapshotted options.
+        zpty -w -n _cdzlepty $'Down\t\C-p'
+        if _cdpty_wait 4 15 "Down<TAB> with AUTO_CD on"; then
+            # Turn AUTO_CD off at the prompt; line 5 is PROMPT-READY after the
+            # next precmd refreshes the option snapshot.
+            zpty -w -n _cdzlepty $'\e[91~unsetopt AUTO_CD\n'
+            if _cdpty_wait 5 15 "precmd after unsetopt AUTO_CD"; then
+                zpty -w -n _cdzlepty $'Down\t\C-p'
+                _cdpty_wait 6 15 "Down<TAB> with AUTO_CD off"
+            fi
+        fi
+    fi
+    zpty -d _cdzlepty 2>/dev/null
+    result=$(cat "$_cdptylog")
+    assert_contains "READY rc=0" "$result"
+    assert_contains "READY rc=0
+PROMPT-READY
+BUF=[Downloads/]
+PROMPT-READY
+BUF=[QT_WAYLAND_DISABLE_WINDOWDECORATION=]" "$result"
+fi
+
 
 start_test "the Down wrapper's missing-variant fallback is atuin's fuzzy search"
 result=$(run_interactive_with_timeout 10 zsh --no-rcs -i -c '

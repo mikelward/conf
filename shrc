@@ -3047,6 +3047,73 @@ init_zsh_autosuggestions() {
             warn "zsh-autosuggestions: ${_candidate##*/} failed while loading"
             return 1
         }
+        # Sticky `emulate zsh` above resets emulation options (notably AUTO_CD,
+        # EXTENDED_GLOB, KSH_GLOB, KSH_ARRAYS) whenever any plugin function runs
+        # -- including its widget wrappers. Without restoring the shell's live
+        # options before delegating back to a wrapped widget, completion runs
+        # with AUTO_CD off (so `_autocd` skips `_cd` and bare directory names
+        # like `Down<TAB>` never complete `Downloads/`). Define the delegator
+        # under sticky `emulate sh` (diffing live options against `emulate sh`,
+        # memoized per precmd so unchanged prompts cost one string check) and
+        # apply the diff under `localoptions`: using sticky `emulate sh` rather
+        # than `emulate zsh` ensures zsh changes emulation mode when a wrapped
+        # widget recursively invokes another wrapped widget (e.g. fzf-completion
+        # calling expand-or-complete), so inner plugin hooks like
+        # `_zsh_autosuggest_highlight_apply` re-enter native zsh instead of
+        # inheriting KSH_ARRAYS.
+        if is_zsh; then
+            eval '
+                if (( ${+functions[_zsh_autosuggest_invoke_original_widget]} )); then
+                    if zmodload zsh/parameter; then
+                        _shrc_zas_snapshot_opts() {
+                            local _cur_str="${(j: :)${(kv)options[@]}}"
+                            [[ "$_cur_str" == "${_shrc_zas_last_opts:-}" ]] && return 0
+                            local -A _cur _base
+                            _cur=("${(@kv)options[@]}")
+                            () { emulate -L sh; _base=("${(@kv)options[@]}"); }
+                            emulate -L zsh
+                            local -a _args
+                            local _k
+                            for _k in ${(k)_cur}; do
+                                case "$_k" in
+                                    localoptions|localtraps|localpatterns) continue ;;
+                                esac
+                                if [[ "${_cur[$_k]}" != "${_base[$_k]}" ]]; then
+                                    if [[ "${_cur[$_k]}" == on ]]; then
+                                        _args+=("$_k")
+                                    else
+                                        _args+=("no_$_k")
+                                    fi
+                                fi
+                            done
+                            typeset -ga _shrc_zas_restore_args
+                            _shrc_zas_restore_args=("${_args[@]}")
+                            typeset -g _shrc_zas_last_opts="$_cur_str"
+                        }
+                        unset _shrc_zas_last_opts
+                        _shrc_zas_snapshot_opts
+                        if autoload -Uz add-zsh-hook && add-zsh-hook precmd _shrc_zas_snapshot_opts; then
+                            :
+                        else
+                            warn "zsh-autosuggestions: could not register precmd option snapshot hook"
+                        fi
+                        emulate sh -c "
+                            _zsh_autosuggest_invoke_original_widget() {
+                                (( \$# )) || return 0
+                                local original_widget_name=\"\$1\"
+                                shift
+                                if (( \${+widgets[\$original_widget_name]} )); then
+                                    setopt localoptions \"\${_shrc_zas_restore_args[@]}\"
+                                    zle \"\$original_widget_name\" -- \"\$@\"
+                                fi
+                            }
+                        "
+                    else
+                        warn "zsh-autosuggestions: zsh/parameter unavailable; wrapped widgets may lose shell options"
+                    fi
+                fi
+            '
+        fi
         set_zsh_autosuggest_strategy
         return 0
     done
