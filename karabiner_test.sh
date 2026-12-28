@@ -317,9 +317,9 @@ PY
     start_test "every Ctrl manipulator emits Control, and every Alt one Option"
     assert_equal "" "$(printf '%s\n' "$_terminal_pairs" | grep -v -e '^left_control .* -> left_option$' -e '^left_option .* -> left_command$')"
 
-    # Tab is the Alt+Tab rule's; Space under Control is macOS's input source
-    # switch; Control+Up and Down are Mission Control, which setup-macos
-    # leaves on.
+    # Tab is the Ctrl+Tab / tide rule's; Alt+Space is tide's Spotlight;
+    # Control+Up and Down are Mission Control (or tide's overview). Ctrl+Space
+    # reaches the terminal as Control+Space (^@, tmux's prefix).
     # The rule only makes Ctrl and Alt arrive as Control and Option; kitty's
     # config does the rest.
     _kitty_conf="$_srcdir/config/kitty/kitty.conf"
@@ -413,9 +413,14 @@ for m in json.load(open(sys.argv[1]))["rules"][2]["manipulators"]:
     assert_true grep -Fqx 'keybind = ctrl+shift+c=text:\x03' "$_ghostty_conf"
     assert_true grep -Fqx 'keybind = ctrl+shift+v=text:\x16' "$_ghostty_conf"
 
-    start_test "Tab, Space and Ctrl+Up/Down are left to the rotation"
+    start_test "Ctrl+Space reaches kitty, Ghostty, Terminal and iTerm2 as Control+Space (tmux prefix), while Alt+Space stays Spotlight's"
+    assert_contains "left_control spacebar -> left_option" "$_terminal_pairs"
+    assert_not_contains "left_option spacebar" "$_terminal_pairs"
+    assert_contains "left_control spacebar -> left_option:spacebar all" "$_term_pairs"
+    assert_not_contains "left_option spacebar" "$_term_pairs"
+
+    start_test "Tab and Ctrl+Up/Down are left to the rotation"
     assert_not_contains " tab " "$_terminal_pairs"
-    assert_not_contains " spacebar " "$_terminal_pairs"
     assert_not_contains "left_control up_arrow" "$_terminal_pairs"
     assert_not_contains "left_control down_arrow" "$_terminal_pairs"
 fi
