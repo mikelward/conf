@@ -204,11 +204,13 @@ same layering as above. Copy and paste are the terminal's, from conf's
 uses, so Ctrl+C there copies a selection and otherwise sends the interrupt
 (in Ghostty, a `performable:` binding, from Ghostty 1.1).
 
-- **Left to the rotation:** Tab, which the Ctrl+Tab rule and tide for macOS's take; Space, since
-  Control+Space is macOS's input source switch; and Ctrl+Up and Down, which
-  are Mission Control. Right Ctrl and right Alt are left alone, so right Ctrl
-  still reaches the terminal's Command shortcuts (Cmd+Q, Cmd+,), but for
-  right Ctrl+arrow, which the arrow rule makes a word move.
+- **Left to the rotation:** Tab, which the Ctrl+Tab rule and tide for macOS's take;
+  Alt+Space, which tide for macOS sends to Spotlight; and Ctrl+Up and Down, which
+  are Mission Control. Ctrl+Space reaches the terminal as Control+Space (`^@`,
+  tmux's prefix), paired with tide for macOS turning off macOS's previous-input-source
+  hotkey (60) and keeping Spotlight off Control+Space. Right Ctrl and right Alt are
+  left alone, so right Ctrl still reaches the terminal's Command shortcuts (Cmd+Q,
+  Cmd+,), but for right Ctrl+arrow, which the arrow rule makes a word move.
 - **Enable it after the arrow rule,** so it sits above it: both match
   Ctrl+Left/Right, and in kitty this one should win, as Control+arrow, which
   the shell takes as a word move and Ctrl+Shift+Left/Right as kitty's previous
